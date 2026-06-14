@@ -3,6 +3,7 @@ import readline from "readline";
 import dotenv from "dotenv"; 
 import gradient from "gradient-string";
 import { choiceinit, menutext, creatorname, setlang, t } from "./utils/func";
+import { gradients, handleLoginError } from "./utils/shared";
 import transjson from './utils/translations.json';
 dotenv.config();
 
@@ -17,7 +18,7 @@ const token = process.env.TOKEN;
 function loading2() {
   let ponto = 0;
   return setInterval(() => {
-    process.stdout.write(`\r${gradient(["purple", "pink"])(`Connecting${'.'.repeat(ponto)}`)}`);
+    process.stdout.write(`\r${gradient(gradients.purplePink)(`Connecting${'.'.repeat(ponto)}`)}`);
     ponto = (ponto + 1) % 4;
   }, 500);
 }
@@ -39,7 +40,7 @@ client.on("ready", async () => {
     }
   
   } else {
-    console.log(gradient(["red", "orange"])(t('nosvr')));
+    console.log(gradient(gradients.redOrange)(t('nosvr')));
     process.exit(1);
   }
   menutext(client);
@@ -69,36 +70,17 @@ if (!token) {
   console.clear();
   creatorname();
   clearInterval(loading);
-  rl.question(gradient(["purple", "pink"])("Your token (Not a bot token)\n» "), (input) => {
+  rl.question(gradient(gradients.purplePink)("Your token (Not a bot token)\n» "), (input) => {
     if (input.trim() === '') {
-      console.log(gradient(["red", "orange"])("this token is empty"));
+      console.log(gradient(gradients.redOrange)("this token is empty"));
       process.kill(1);
     } else {
-      
-      client.login(input)
-        .catch((error) => {
-          if (error.message === 'An invalid token was provided.') {
-            console.clear();
-            console.log(gradient(["red", "orange"])("Invalid token"));
-          } else {
-            console.clear();
-            console.error(gradient(["red", "orange"])(`Erro ao fazer login: ${error.message}`));
-          }
-        });
+      client.login(input).catch(handleLoginError);
     }
   });
 } else {
   console.clear();
-  client.login(token)
-    .catch((error) => {
-      console.clear();
-      if (error.message === 'An invalid token was provided.') {
-        console.log(gradient(["red", "orange"])("Invalid token"));
-      } else {
-        console.clear();
-        console.error(gradient(["red", "orange"])(error.message));
-      }
-    });
+  client.login(token).catch(handleLoginError);
 }
 
 export type Translations = {
