@@ -15,7 +15,7 @@ import type {
     Guild,
     GuildChannelCreateOptions,
     Message,
-    OverwriteData,
+
     Snowflake,
     TextChannel,
     VoiceChannel,
@@ -25,6 +25,7 @@ import type {
 } from 'discord.js-selfbot-v13';
 import nodeFetch from 'node-fetch';
 import { configOptions2, t } from '../utils/func'
+import { resolvePermissionOverwrites, bulkDelete, gradients } from '../utils/shared';
 const MaxBitratePerTier: Record<PremiumTier, number> = {
     NONE: 64000,
     TIER_1: 128000,
@@ -235,20 +236,9 @@ export async function loadCategory(categoryData: CategoryData, guild: Guild) {
         guild.channels.create(categoryData.name, {
             type: 'GUILD_CATEGORY'
         }).then(async (category) => {
-            // When the category is created
-            const finalPermissions: OverwriteData[] = [];
-            categoryData.permissions.forEach((perm) => {
-                const role = guild.roles.cache.find((r) => r.name === perm.roleName);
-                if (role) {
-                    finalPermissions.push({
-                        id: role.id,
-                        allow: BigInt(perm.allow),
-                        deny: BigInt(perm.deny)
-                    });
-                }
-            });
+            const finalPermissions = resolvePermissionOverwrites(guild, categoryData.permissions);
             await category.permissionOverwrites.set(finalPermissions);
-            resolve(category); // Return the category
+            resolve(category);
         });
     });
 }
@@ -325,18 +315,7 @@ export async function loadChannel(
             createOptions.type = 'GUILD_VOICE';
         }
         guild.channels.create(channelData.name, createOptions).then(async (channel) => {
-            /* Update channel permissions */
-            const finalPermissions: OverwriteData[] = [];
-            channelData.permissions.forEach((perm) => {
-                const role = guild.roles.cache.find((r) => r.name === perm.roleName);
-                if (role) {
-                    finalPermissions.push({
-                        id: role.id,
-                        allow: BigInt(perm.allow),
-                        deny: BigInt(perm.deny)
-                    });
-                }
-            });
+            const finalPermissions = resolvePermissionOverwrites(guild, channelData.permissions);
             await channel.permissionOverwrites.set(finalPermissions);
             if (channelData.type === 'GUILD_TEXT') {
                 /* Load threads */
@@ -355,7 +334,7 @@ export async function loadChannel(
                     await loadMessages(channel as TextChannel, (channelData as TextChannelData).messages).catch(() => {});
                 }
                 
-                console.log(gradient(['#43a1ff', '#8a3ffc', '#3c0080'])(t('textchannelcreate') + channelData.name));
+                console.log(gradient(gradients.blueViolet)(t('textchannelcreate') + channelData.name));
                 return channel;
             } else {
                 resolve(channel);
@@ -368,58 +347,27 @@ export async function loadChannel(
  * Delete all roles, all channels, all emojis, etc... of a guild
  */
 export async function clearGuild(guild: Guild) {
-    guild.roles.cache
+    const deletableRoles = guild.roles.cache
         .filter((role) => !role.managed && role.editable && role.id !== guild.id)
-        .forEach(async (role) => {
-            try {
-                await role.delete();
-            } catch (error) {
-                console.error(`Não foi possível excluir o cargo ${role.name}: ${error}`);
-            }
-        });
-    
-    guild.channels.cache.forEach(async (channel) => {
-        try {
-            await channel.delete();
-        } catch (error) {
-            console.error(`Não foi possível excluir o canal ${channel.name}: ${error}`);
-        }
-    });
-    
-    guild.emojis.cache.forEach(async (emoji) => {
-        try {
-            await emoji.delete();
-        } catch (error) {
-            console.error(`Não foi possível excluir o emoji ${emoji.name}: ${error}`);
-        }
-    });
+        .values();
+    await bulkDelete(deletableRoles, 'role');
+    await bulkDelete(guild.channels.cache.values(), 'channel');
+    await bulkDelete(guild.emojis.cache.values(), 'emoji');
 
     const webhooks = await guild.fetchWebhooks();
-    webhooks.forEach(async (webhook) => {
-        try {
-            await webhook.delete();
-        } catch (error) {
-            console.error(`Não foi possível excluir o webhook ${webhook.name}: ${error}`);
-        }
-    });
-    
+    await bulkDelete(webhooks.values(), 'webhook');
+
     const bans = await guild.bans.fetch();
-    bans.forEach(async (ban) => {
+    for (const ban of bans.values()) {
         try {
             await guild.members.unban(ban.user);
         } catch (error) {
-            console.error(`Não foi possível desbanir o usuário ${ban.user.username}: ${error}`);
+            console.error(`Could not unban user ${ban.user.username}: ${error}`);
         }
-    });
-    
+    }
+
     const integrations = await guild.fetchIntegrations();
-    integrations.forEach(async (integration) => {
-        try {
-            await integration.delete();
-        } catch (error) {
-            console.error(`Não foi possível excluir a integração ${integration.name}: ${error}`);
-        }
-    });
+    await bulkDelete(integrations.values(), 'integration');
 
     guild.setAFKChannel(null);
     guild.setAFKTimeout(60 * 5);

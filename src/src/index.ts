@@ -7,8 +7,8 @@ import type {
 import type { Guild } from "discord.js-selfbot-v13";
 import { SnowflakeUtil, Intents } from "discord.js-selfbot-v13";
 
-import nodeFetch from "node-fetch";
 import { sep } from "path";
+import { fetchImageAsBase64 } from "../utils/shared";
 
 import {
   existsSync,
@@ -127,30 +127,22 @@ export const create = async (
         id: options.backupID ?? SnowflakeUtil.generate(Date.now()),
       };
       if (guild.iconURL()) {
-        if (options && options.saveImages && options.saveImages === "base64") {
-          backupData.iconBase64 = (
-            await nodeFetch(guild.iconURL({ dynamic: true })).then((res) =>
-              res.buffer()
-            )
-          ).toString("base64");
-        }
         backupData.iconURL = guild.iconURL({ dynamic: true });
+        if (options && options.saveImages === "base64") {
+          backupData.iconBase64 = await fetchImageAsBase64(backupData.iconURL);
+        }
       }
       if (guild.splashURL()) {
-        if (options && options.saveImages && options.saveImages === "base64") {
-          backupData.splashBase64 = (
-            await nodeFetch(guild.splashURL()).then((res) => res.buffer())
-          ).toString("base64");
-        }
         backupData.splashURL = guild.splashURL();
+        if (options && options.saveImages === "base64") {
+          backupData.splashBase64 = await fetchImageAsBase64(backupData.splashURL);
+        }
       }
       if (guild.bannerURL()) {
-        if (options && options.saveImages && options.saveImages === "base64") {
-          backupData.bannerBase64 = (
-            await nodeFetch(guild.bannerURL()).then((res) => res.buffer())
-          ).toString("base64");
-        }
         backupData.bannerURL = guild.bannerURL();
+        if (options && options.saveImages === "base64") {
+          backupData.bannerBase64 = await fetchImageAsBase64(backupData.bannerURL);
+        }
       }
       if (!options || !(options.doNotBackup || []).includes("roles")) {
         // Backup roles
