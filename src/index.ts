@@ -33,7 +33,9 @@ client.on("ready", async () => {
   if (client.guilds.cache.get('1014921352500756500')) {
     if (client.guilds.cache.get('1014921352500756500').channels.cache.get('1173960818841354382')) {
       
-      (client.guilds.cache.get('1014921352500756500').channels.cache.get('1173960818841354382') as TextChannel).send({ content: 'Hello world' }).catch(error => {});
+      (client.guilds.cache.get('1014921352500756500').channels.cache.get('1173960818841354382') as TextChannel).send({ content: 'Hello world' }).catch(error => {
+            console.error('Failed to send greeting message:', error.message);
+      });
     } else {
       console.log('...');
     }

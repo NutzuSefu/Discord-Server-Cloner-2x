@@ -218,7 +218,7 @@ export const load = async (
           loadMaster.loadConfig(guild, backupData),
           // Restore guild roles
           await executeWithRetry(async () => {
-            loadMaster.loadRoles(guild, backupData);
+            await loadMaster.loadRoles(guild, backupData);
           }),
 
           executeWithRetry(async () => {
@@ -228,7 +228,7 @@ export const load = async (
           loadMaster.loadAFK(guild, backupData),
           // Restore guild emojis
           executeWithRetry(async () => {
-            loadMaster.loadEmojis(guild, backupData);
+            await loadMaster.loadEmojis(guild, backupData);
           }),
           // Restore embed channel
           loadMaster.loadEmbedChannel(guild, backupData),

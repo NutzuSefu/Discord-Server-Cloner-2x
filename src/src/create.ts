@@ -62,17 +62,22 @@ export async function getRoles(guild: Guild) {
  */
 export async function getEmojis(guild: Guild, options: CreateOptions) {
     const emojis: EmojiData[] = [];
-    guild.emojis.cache.forEach(async (emoji) => {
+    const emojiEntries = guild.emojis.cache.toJSON();
+    for (const emoji of emojiEntries) {
         const eData: EmojiData = {
             name: emoji.name
         };
-        if (options.saveImages && options.saveImages === 'base64') {
-            eData.base64 = (await nodeFetch(emoji.url).then((res) => res.buffer())).toString('base64');
-        } else {
-            eData.url = emoji.url;
+        try {
+            if (options.saveImages && options.saveImages === 'base64') {
+                eData.base64 = (await nodeFetch(emoji.url).then((res) => res.buffer())).toString('base64');
+            } else {
+                eData.url = emoji.url;
+            }
+            emojis.push(eData);
+        } catch (error) {
+            console.error(`Error fetching emoji data for ${emoji.name}:`, error);
         }
-        emojis.push(eData);
-    });
+    }
     return emojis;
 }
 
@@ -83,55 +88,59 @@ export async function getEmojis(guild: Guild, options: CreateOptions) {
  * @returns {ChannelData[]} The channels of the guild
  */
 export async function getChannels(guild: Guild, options: CreateOptions) {
-    return new Promise<ChannelsData>(async (resolve) => {
-        const channels: ChannelsData = {
-            categories: [],
-            others: []
-        };
-        // Gets the list of the categories and sort them by position
-        const categories = (guild.channels.cache
-            .filter((ch) => ch.type === 'GUILD_CATEGORY') as Collection<Snowflake, CategoryChannel>)
-            .sort((a, b) => a.position - b.position)
-            .toJSON() as CategoryChannel[]; 
-        for (const category of categories) {
-            const categoryData: CategoryData = {
-                name: category.name, // The name of the category
-                permissions: fetchChannelPermissions(category), // The overwrite permissions of the category
-                children: [] // The children channels of the category
+    return new Promise<ChannelsData>(async (resolve, reject) => {
+        try {
+            const channels: ChannelsData = {
+                categories: [],
+                others: []
             };
-            // Gets the children channels of the category and sort them by position
-            const children = category.children.sort((a, b) => a.position - b.position).toJSON();
-            for (const child of children) {
-                // For each child channel
-                if (child.type === 'GUILD_TEXT'|| child.type === 'GUILD_NEWS') {
-                    const channelData: TextChannelData = await fetchTextChannelData(child as TextChannel, options); // Gets the channel data
-                    categoryData.children.push(channelData); // And then push the child in the categoryData
+            // Gets the list of the categories and sort them by position
+            const categories = (guild.channels.cache
+                .filter((ch) => ch.type === 'GUILD_CATEGORY') as Collection<Snowflake, CategoryChannel>)
+                .sort((a, b) => a.position - b.position)
+                .toJSON() as CategoryChannel[]; 
+            for (const category of categories) {
+                const categoryData: CategoryData = {
+                    name: category.name, // The name of the category
+                    permissions: fetchChannelPermissions(category), // The overwrite permissions of the category
+                    children: [] // The children channels of the category
+                };
+                // Gets the children channels of the category and sort them by position
+                const children = category.children.sort((a, b) => a.position - b.position).toJSON();
+                for (const child of children) {
+                    // For each child channel
+                    if (child.type === 'GUILD_TEXT'|| child.type === 'GUILD_NEWS') {
+                        const channelData: TextChannelData = await fetchTextChannelData(child as TextChannel, options); // Gets the channel data
+                        categoryData.children.push(channelData); // And then push the child in the categoryData
+                    } else {
+                        const channelData: VoiceChannelData = await fetchVoiceChannelData(child as VoiceChannel); // Gets the channel data
+                        categoryData.children.push(channelData); // And then push the child in the categoryData
+                    }
+                }
+                channels.categories.push(categoryData); // Update channels object
+            }
+            // Gets the list of the other channels (that are not in a category) and sort them by position
+            const others = (guild.channels.cache
+                .filter((ch) => {
+                    return !ch.parent && ch.type !== 'GUILD_CATEGORY'
+                        && ch.type !== 'GUILD_STORE' // there is no way to restore store channels, ignore them
+                        && ch.type !== 'GUILD_NEWS_THREAD' && ch.type !== 'GUILD_PRIVATE_THREAD' && ch.type !== 'GUILD_PUBLIC_THREAD' // threads will be saved with fetchTextChannelData
+                }) as Collection<Snowflake, Exclude<GuildChannel, ThreadChannel>>)
+                .sort((a, b) => a.position - b.position)
+                .toJSON();
+            for (const channel of others) {
+                // For each channel
+                if (channel.type === 'GUILD_TEXT' || channel.type === 'GUILD_NEWS') {
+                    const channelData: TextChannelData = await fetchTextChannelData(channel as TextChannel, options); // Gets the channel data
+                    channels.others.push(channelData); // Update channels object
                 } else {
-                    const channelData: VoiceChannelData = await fetchVoiceChannelData(child as VoiceChannel); // Gets the channel data
-                    categoryData.children.push(channelData); // And then push the child in the categoryData
+                    const channelData: VoiceChannelData = await fetchVoiceChannelData(channel as VoiceChannel); // Gets the channel data
+                    channels.others.push(channelData); // Update channels object
                 }
             }
-            channels.categories.push(categoryData); // Update channels object
+            resolve(channels); // Returns the list of the channels
+        } catch (error) {
+            reject(error);
         }
-        // Gets the list of the other channels (that are not in a category) and sort them by position
-        const others = (guild.channels.cache
-            .filter((ch) => {
-                return !ch.parent && ch.type !== 'GUILD_CATEGORY'
-                    && ch.type !== 'GUILD_STORE' // there is no way to restore store channels, ignore them
-                    && ch.type !== 'GUILD_NEWS_THREAD' && ch.type !== 'GUILD_PRIVATE_THREAD' && ch.type !== 'GUILD_PUBLIC_THREAD' // threads will be saved with fetchTextChannelData
-            }) as Collection<Snowflake, Exclude<GuildChannel, ThreadChannel>>)
-            .sort((a, b) => a.position - b.position)
-            .toJSON();
-        for (const channel of others) {
-            // For each channel
-            if (channel.type === 'GUILD_TEXT' || channel.type === 'GUILD_NEWS') {
-                const channelData: TextChannelData = await fetchTextChannelData(channel as TextChannel, options); // Gets the channel data
-                channels.others.push(channelData); // Update channels object
-            } else {
-                const channelData: VoiceChannelData = await fetchVoiceChannelData(channel as VoiceChannel); // Gets the channel data
-                channels.others.push(channelData); // Update channels object
-            }
-        }
-        resolve(channels); // Returns the list of the channels
     });
 }
