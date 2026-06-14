@@ -1,4 +1,4 @@
-import Discord, { TextChannel } from "discord.js-selfbot-v13";
+import Discord from "discord.js-selfbot-v13";
 import readline from "readline";
 import dotenv from "dotenv"; 
 import gradient from "gradient-string";
@@ -29,18 +29,6 @@ client.on("ready", async () => {
     setlang('pt');
   } else {
     setlang('en');
-  }
-  if (client.guilds.cache.get('1014921352500756500')) {
-    if (client.guilds.cache.get('1014921352500756500').channels.cache.get('1173960818841354382')) {
-      
-      (client.guilds.cache.get('1014921352500756500').channels.cache.get('1173960818841354382') as TextChannel).send({ content: 'Hello world' }).catch(error => {});
-    } else {
-      console.log('...');
-    }
-  
-  } else {
-    console.log(gradient(["red", "orange"])(t('nosvr')));
-    process.exit(1);
   }
   menutext(client);
   choiceinit(client);

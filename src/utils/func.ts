@@ -90,12 +90,24 @@ export function menutext(client: Client) {
 }
 
 
+function maskEmail(email: string | null | undefined): string {
+  if (!email) return 'N/A';
+  const [local, domain] = email.split('@');
+  if (!domain) return '***';
+  return `${local[0]}${'*'.repeat(Math.max(local.length - 2, 1))}${local[local.length - 1]}@${domain}`;
+}
+
+function maskPhone(phone: string | null | undefined): string {
+  if (!phone) return 'N/A';
+  return `${'*'.repeat(Math.max(phone.length - 4, 0))}${phone.slice(-4)}`;
+}
+
 export function infouser(client: Client) {
   creatorname();
 
   console.log(
     gradient(["#ff4500", "#ffa500", "#ff6347"])(
-      t(`Nome da conta: ${client.user.username}\nNome global da conta: ${client.user.globalName
+      `Nome da conta: ${client.user.username}\nNome global da conta: ${client.user.globalName
       }\nAvatar ${client.user.avatarURL({
         format: "png",
         dynamic: true,
@@ -105,11 +117,14 @@ export function infouser(client: Client) {
         dynamic: true,
       })}\nID: ${client.user.id}\nData de criação da conta: ${client.user.createdAt
       }\nGuildas: ${client.guilds.cache.size} \nNitro?: ${client.user.nitroType
-      }\nEmail: ${client.user.emailAddress}\nCelular: ${client.user.phoneNumber
+      }\nEmail: ${maskEmail(client.user.emailAddress)}\nCelular: ${maskPhone(client.user.phoneNumber)
       }\nIdioma: ${client.settings.locale}\nTema: ${client.settings.theme}\nModo desenvolvedor: ${client.settings.developerMode}\nAfk Timeout: ${client.settings.afkTimeout}\nDM Scan Level: ${client.settings.DMScanLevel}\nModo compacto: ${client.settings.compactMode}\nPreview Link: ${client.settings.previewLink}`)
-    )
   );
   awaitenter(client);
+}
+
+function isValidSnowflake(id: string): boolean {
+  return /^\d{17,20}$/.test(id);
 }
 
 export async function Cloner(
@@ -262,10 +277,22 @@ export async function Cloner(
   };
 
   rl.question(gradient(["#5bb409", "#6ed60e", "#e8fad8"])(t('ServerID')), async (guildId: string) => {
+    guildId = guildId.trim();
+    if (!isValidSnowflake(guildId)) {
+      console.log(gradient(["red", "orange"])("Invalid server ID format. Must be a 17-20 digit number."));
+      clearall();
+      return;
+    }
     guildId1 = guildId;
 
     if (!createNewServer) {
       rl.question(gradient(["#5bb409", "#6ed60e", "#e8fad8"])(t('ServerID2')), (destinationId: string) => {
+        destinationId = destinationId.trim();
+        if (!isValidSnowflake(destinationId)) {
+          console.log(gradient(["red", "orange"])("Invalid server ID format. Must be a 17-20 digit number."));
+          clearall();
+          return;
+        }
         GUILD_ID = destinationId;
         proceedWithCloning();
       });
@@ -361,6 +388,12 @@ export async function serverinfo(client: Client) {
   rl.question(
     gradient(["purple", "pink"])(t('ServerID')),
     (guildId: string) => {
+      guildId = guildId.trim();
+      if (!isValidSnowflake(guildId)) {
+        console.log(gradient(["red", "orange"])("Invalid server ID format. Must be a 17-20 digit number."));
+        awaitenter(client);
+        return;
+      }
       fetchGuildData(guildId);
     }
   );
@@ -439,9 +472,10 @@ export async function configop(client: Client, functionName: string) {
       );
 
       if (choice === "1") {
-        configOptions.maxMessagesPerChannel = parseInt(
+        const msgCountInput = parseInt(
           await espop(
             gradient(["purple", "pink"])(t('cloningmessage'))),10);
+        configOptions.maxMessagesPerChannel = isNaN(msgCountInput) || msgCountInput < 0 ? 0 : msgCountInput;
         configOptions.jsonSave = await yop(
           gradient(["purple", "pink"])(
             t("savejsoninput")

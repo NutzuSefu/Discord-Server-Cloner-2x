@@ -14,10 +14,12 @@ import {
   existsSync,
   mkdirSync,
   readdir,
+  readFileSync,
   statSync,
   unlinkSync,
   writeFile,
 } from "fs";
+import { resolve as resolvePath } from "path";
 import { promisify } from "util";
 const writeFileAsync = promisify(writeFile);
 const readdirAsync = promisify(readdir);
@@ -55,7 +57,12 @@ const getBackupData = async (backupID: string) => {
       .find((f) => f === `666.json`);
     if (file) {
       // If the file exists
-      const backupData: BackupData = require(`${cloner}${sep}${file}`);
+      const filePath = resolvePath(cloner, file);
+      // Ensure the resolved path is within the cloner directory
+      if (!filePath.startsWith(resolvePath(cloner) + sep)) {
+        return reject("Invalid backup path");
+      }
+      const backupData: BackupData = JSON.parse(readFileSync(filePath, "utf-8"));
       // Returns backup informations
       resolve(backupData);
     } else {
@@ -248,9 +255,15 @@ export const load = async (
  */
 export const remove = async (backupID: string) => {
   return new Promise<void>((resolve, reject) => {
+    const filePath = resolvePath(cloner, "666.json");
+    if (!filePath.startsWith(resolvePath(cloner) + sep)) {
+      return reject("Invalid backup path");
+    }
+    if (!existsSync(filePath)) {
+      return reject("Not found");
+    }
     try {
-      require(`${cloner}${sep}666.json`);
-      unlinkSync(`${cloner}${sep}666.json`);
+      unlinkSync(filePath);
       resolve();
     } catch (error) {
       reject("Not found");
@@ -273,9 +286,16 @@ export const setStorageFolder = (path: string) => {
   if (path.endsWith(sep)) {
     path = path.substr(0, path.length - 1);
   }
-  cloner = path;
+  // Resolve to absolute path to prevent traversal
+  const resolved = resolvePath(path);
+  // Block paths that try to escape to system-sensitive directories
+  const blocked = ['/etc', '/usr', '/bin', '/sbin', '/var', '/proc', '/sys', '/dev'];
+  if (blocked.some((dir) => resolved.startsWith(dir))) {
+    throw new Error("Storage folder path is not allowed");
+  }
+  cloner = resolved;
   if (!existsSync(cloner)) {
-    mkdirSync(cloner);
+    mkdirSync(cloner, { recursive: true });
   }
 };
 
