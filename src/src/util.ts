@@ -78,16 +78,14 @@ export function fetchChannelPermissions(channel: TextChannel | VoiceChannel | Ca
  * Fetches the voice channel data that is necessary for the backup
  */
 export async function fetchVoiceChannelData(channel: VoiceChannel) {
-    return new Promise<VoiceChannelData>(async (resolve) => {
-        let channelData: VoiceChannelData; 
-
+    return new Promise<VoiceChannelData>((resolve, reject) => {
         try {
             /* Debug: Fetching voice channel data */
             if (configOptions2.Debug) {
                 console.log('[Debug] Fetching voice channel data...');
             }
 
-            channelData = {
+            const channelData: VoiceChannelData = {
                 type: 'GUILD_VOICE',
                 name: channel.name,
                 bitrate: channel.bitrate,
@@ -104,7 +102,7 @@ export async function fetchVoiceChannelData(channel: VoiceChannel) {
             resolve(channelData);
         } catch (error) {
             console.error(`Error fetching voice channel data for ${channel.name}:`, error);
-            resolve(channelData);
+            reject(error);
         }
     });
 }
@@ -159,7 +157,7 @@ export async function fetchChannelMessages (channel: TextChannel | NewsChannel |
  * Fetches the text channel data that is necessary for the backup
  */
 export async function fetchTextChannelData(channel: TextChannel | NewsChannel, options: CreateOptions) {
-    return new Promise<TextChannelData>(async (resolve) => {
+    return new Promise<TextChannelData>(async (resolve, reject) => {
         const channelData: TextChannelData = {
             type: channel.type,
             name: channel.name,
@@ -215,7 +213,7 @@ export async function fetchTextChannelData(channel: TextChannel | NewsChannel, o
             if (configOptions2.Debug) {
                 console.log('[Debug] Fetching channel messages...');
             }
-           
+            channelData.messages = await fetchChannelMessages(channel, options);
             if (configOptions2.Debug) {
                 console.log(`[Debug] Fetched ${channelData.messages.length} messages for channel ${channel.name}`);
             }
@@ -231,7 +229,7 @@ export async function fetchTextChannelData(channel: TextChannel | NewsChannel, o
  * Creates a category for the guild
  */
 export async function loadCategory(categoryData: CategoryData, guild: Guild) {
-    return new Promise<CategoryChannel>((resolve) => {
+    return new Promise<CategoryChannel>((resolve, reject) => {
         guild.channels.create(categoryData.name, {
             type: 'GUILD_CATEGORY'
         }).then(async (category) => {
@@ -249,6 +247,9 @@ export async function loadCategory(categoryData: CategoryData, guild: Guild) {
             });
             await category.permissionOverwrites.set(finalPermissions);
             resolve(category); // Return the category
+        }).catch((error) => {
+            console.error(`Error creating category ${categoryData.name}:`, error);
+            reject(error);
         });
     });
 }
@@ -262,13 +263,14 @@ export async function loadChannel(
     category?: CategoryChannel,
     options?: LoadOptions
 ) {
-    return new Promise(async (resolve) => {
+    return new Promise(async (resolve, reject) => {
         if (channelData.name.startsWith("ticket-") && configOptions2.ignoreTickets) {
             console.log(channelData.name + t('ignoreticketmsg'));
-            return null; 
+            resolve(null);
+            return;
         }
         const loadMessages = (channel: TextChannel | ThreadChannel, messages: MessageData[]): Promise<void> => {
-            return new Promise((resolve) => {
+            return new Promise((resolve, reject) => {
                 (channel as unknown as TextChannel)
                     .createWebhook('MessagesBackup', {
                         avatar: channel.client.user.displayAvatarURL()
@@ -289,13 +291,16 @@ export async function loadChannel(
                                     allowedMentions: options.allowedMentions
                                 })
                                 .catch((err) => {
-                                    console.log(err.message);
+                                    console.error(`Failed to send message via webhook in ${channel.name}:`, err.message);
                                 });
                             if (msg.pinned && sentMsg) await (sentMsg as Message).pin();
                         }
                         resolve();
                     })
-                    .catch(() => resolve());
+                    .catch((err) => {
+                        console.error(`Failed to create webhook for ${channel.name}:`, err.message);
+                        resolve();
+                    });
             });
         }
 
@@ -352,14 +357,19 @@ export async function loadChannel(
                     }));
                 }
                 if ((channelData as TextChannelData).messages.length > 0) {
-                    await loadMessages(channel as TextChannel, (channelData as TextChannelData).messages).catch(() => {});
+                    await loadMessages(channel as TextChannel, (channelData as TextChannelData).messages).catch((err) => {
+                        console.error(`Failed to load messages for channel ${channelData.name}:`, err);
+                    });
                 }
                 
                 console.log(gradient(['#43a1ff', '#8a3ffc', '#3c0080'])(t('textchannelcreate') + channelData.name));
-                return channel;
+                resolve(channel);
             } else {
                 resolve(channel);
             }
+        }).catch((error) => {
+            console.error(`Error creating channel ${channelData.name}:`, error);
+            reject(error);
         });
     });
 }
@@ -368,75 +378,78 @@ export async function loadChannel(
  * Delete all roles, all channels, all emojis, etc... of a guild
  */
 export async function clearGuild(guild: Guild) {
-    guild.roles.cache
+    const rolesToDelete = guild.roles.cache
         .filter((role) => !role.managed && role.editable && role.id !== guild.id)
-        .forEach(async (role) => {
-            try {
-                await role.delete();
-            } catch (error) {
-                console.error(`Não foi possível excluir o cargo ${role.name}: ${error}`);
-            }
-        });
+        .toJSON();
+    await Promise.all(rolesToDelete.map(async (role) => {
+        try {
+            await role.delete();
+        } catch (error) {
+            console.error(`Failed to delete role ${role.name}: ${error}`);
+        }
+    }));
     
-    guild.channels.cache.forEach(async (channel) => {
+    await Promise.all(guild.channels.cache.map(async (channel) => {
         try {
             await channel.delete();
         } catch (error) {
-            console.error(`Não foi possível excluir o canal ${channel.name}: ${error}`);
+            console.error(`Failed to delete channel ${channel.name}: ${error}`);
         }
-    });
+    }));
     
-    guild.emojis.cache.forEach(async (emoji) => {
+    await Promise.all(guild.emojis.cache.map(async (emoji) => {
         try {
             await emoji.delete();
         } catch (error) {
-            console.error(`Não foi possível excluir o emoji ${emoji.name}: ${error}`);
+            console.error(`Failed to delete emoji ${emoji.name}: ${error}`);
         }
-    });
+    }));
 
     const webhooks = await guild.fetchWebhooks();
-    webhooks.forEach(async (webhook) => {
+    await Promise.all(webhooks.map(async (webhook) => {
         try {
             await webhook.delete();
         } catch (error) {
-            console.error(`Não foi possível excluir o webhook ${webhook.name}: ${error}`);
+            console.error(`Failed to delete webhook ${webhook.name}: ${error}`);
         }
-    });
+    }));
     
     const bans = await guild.bans.fetch();
-    bans.forEach(async (ban) => {
+    await Promise.all(bans.map(async (ban) => {
         try {
             await guild.members.unban(ban.user);
         } catch (error) {
-            console.error(`Não foi possível desbanir o usuário ${ban.user.username}: ${error}`);
+            console.error(`Failed to unban user ${ban.user.username}: ${error}`);
         }
-    });
+    }));
     
     const integrations = await guild.fetchIntegrations();
-    integrations.forEach(async (integration) => {
+    await Promise.all(integrations.map(async (integration) => {
         try {
             await integration.delete();
         } catch (error) {
-            console.error(`Não foi possível excluir a integração ${integration.name}: ${error}`);
+            console.error(`Failed to delete integration ${integration.name}: ${error}`);
         }
-    });
+    }));
 
-    guild.setAFKChannel(null);
-    guild.setAFKTimeout(60 * 5);
-    guild.setIcon(null);
-    guild.setBanner(null).catch(() => {});
-    guild.setSplash(null).catch(() => {});
-    guild.setDefaultMessageNotifications('ONLY_MENTIONS');
-    guild.setWidgetSettings({
-        enabled: false,
-        channel: null
-    });
+    await Promise.all([
+        guild.setAFKChannel(null).catch((err) => console.error('Failed to reset AFK channel:', err.message)),
+        guild.setAFKTimeout(60 * 5).catch((err) => console.error('Failed to reset AFK timeout:', err.message)),
+        guild.setIcon(null).catch((err) => console.error('Failed to reset icon:', err.message)),
+        guild.setBanner(null).catch((err) => console.error('Failed to reset banner:', err.message)),
+        guild.setSplash(null).catch((err) => console.error('Failed to reset splash:', err.message)),
+        guild.setDefaultMessageNotifications('ONLY_MENTIONS').catch((err) => console.error('Failed to reset notifications:', err.message)),
+        guild.setWidgetSettings({
+            enabled: false,
+            channel: null
+        }).catch((err) => console.error('Failed to reset widget settings:', err.message)),
+    ]);
+
     if (!guild.features.includes('COMMUNITY')) {
-        guild.setExplicitContentFilter('DISABLED');
-        guild.setVerificationLevel('NONE');
+        await guild.setExplicitContentFilter('DISABLED').catch((err) => console.error('Failed to reset content filter:', err.message));
+        await guild.setVerificationLevel('NONE').catch((err) => console.error('Failed to reset verification level:', err.message));
     }
-    guild.setSystemChannel(null);
-    guild.setSystemChannelFlags(['SUPPRESS_GUILD_REMINDER_NOTIFICATIONS', 'SUPPRESS_JOIN_NOTIFICATIONS', 'SUPPRESS_PREMIUM_SUBSCRIPTIONS']);
-    
-    return;
+    await guild.setSystemChannel(null).catch((err) => console.error('Failed to reset system channel:', err.message));
+    await guild.setSystemChannelFlags(['SUPPRESS_GUILD_REMINDER_NOTIFICATIONS', 'SUPPRESS_JOIN_NOTIFICATIONS', 'SUPPRESS_PREMIUM_SUBSCRIPTIONS'])
+        .catch((err) => console.error('Failed to reset system channel flags:', err.message));
 }
